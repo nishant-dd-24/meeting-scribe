@@ -39,12 +39,17 @@ def _check(report: dict, name: str, fn) -> bool:
         return False
 
 
+def _required_models(spec: str) -> list[str]:
+    """'small,medium' -> ['small', 'medium']; 'none' -> [] (app-only check, no models needed)."""
+    return [m for m in spec.split(",") if m and m != "none"]
+
+
 def run_selftest(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="MeetingScribe --selftest")
     parser.add_argument("--report", required=True)
     parser.add_argument("--audio", help="speech WAV to transcribe as both mic and system channel")
     parser.add_argument("--expect", nargs="*", default=[], help="words that must appear in the transcript")
-    parser.add_argument("--models", default="small,medium,large-v3", help="models that must load")
+    parser.add_argument("--models", default="small,medium,large-v3", help="models that must load, or 'none'")
     parser.add_argument("--transcribe-model", default="small")
     args = parser.parse_args(argv)
 
@@ -90,7 +95,7 @@ def run_selftest(argv: list[str]) -> int:
                 "missing": missing_files(model_dir) if model_dir.is_dir() else ["folder"],
                 "mb": round(sum(p.stat().st_size for p in model_dir.glob("*")) / 1e6) if model_dir.is_dir() else 0,
             }
-        required = [m for m in args.models.split(",") if m]
+        required = _required_models(args.models)
         bad = [m for m in required if not found.get(m, {}).get("installed")]
         if bad:
             raise RuntimeError(f"models not installed: {bad}: {found}")
@@ -102,7 +107,7 @@ def run_selftest(argv: list[str]) -> int:
     ok &= _check(report, "model_files", model_files)
 
     transcriber = Transcriber(root)
-    for key in [m for m in args.models.split(",") if m]:
+    for key in _required_models(args.models):
         ok &= _check(report, f"load_{key}", lambda key=key: (transcriber.load(key), "loaded")[1])
 
     if args.audio:
