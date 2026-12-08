@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 SAMPLE_WIDTH = 2  # paInt16
 MAX_GAP_TOLERANCE_S = 0.25  # pad when a stream falls behind the wall clock by more than this
 SILENCE_BLOCK_S = 1.0
+PA_CONTINUE = 0  # pyaudio.paContinue; kept as a constant so the real-time callback stays import-free
 
 
 class RecorderError(RuntimeError):
@@ -61,10 +62,8 @@ class _Channel:
 
     # --- PortAudio callback (runs on a PortAudio thread: keep it tiny) ---
     def callback(self, in_data, frame_count, time_info, status):  # noqa: ARG002
-        import pyaudiowpatch as pyaudio
-
         self.queue.put((time.monotonic(), in_data, frame_count))
-        return (None, pyaudio.paContinue)
+        return (None, PA_CONTINUE)
 
     def _write_silence(self, frames: int) -> None:
         assert self.wav is not None
