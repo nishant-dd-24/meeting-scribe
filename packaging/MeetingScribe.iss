@@ -497,8 +497,8 @@ begin
   end;
   if ModelInstallError <> '' then begin
     Log('Model install failed: ' + ModelInstallError);
-    SuppressibleMsgBox('MeetingScribe could not install its speech models:' + #13#10 + ModelInstallError +
-      #13#10#13#10 + 'Please run setup again.', mbCriticalError, MB_OK, IDOK);
+    SuppressibleMsgBox('MeetingScribe could not install its speech models:' + #13#10 + ModelInstallError + #13#10#13#10 +
+      'Please run setup again.', mbCriticalError, MB_OK, IDOK);
   end;
 end;
 
