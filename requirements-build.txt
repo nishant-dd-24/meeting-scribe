@@ -1,0 +1,4 @@
+# Build / CI-only dependencies
+pyinstaller>=6.10,<7
+huggingface_hub>=0.24
+pytest>=8

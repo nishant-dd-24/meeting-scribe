@@ -1,0 +1,35 @@
+# Build outputs
+build/
+dist/
+Output/
+release/
+*.spec.bak
+
+# Downloaded / generated artifacts
+*.exe
+*.zip
+*.msi
+
+# Bundled Whisper models (downloaded in CI, ~2.6 GB)
+models/
+
+# Audio recordings and runtime logs
+*.wav
+crash.log
+app.log
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
