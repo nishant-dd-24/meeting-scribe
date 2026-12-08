@@ -20,6 +20,13 @@ _lock = threading.Lock()
 _popups_shown = 0
 _MAX_POPUPS = 3  # do not bury the user in dialogs if something fails in a loop
 _fault_file = None  # kept open for faulthandler (native crashes in CTranslate2/PortAudio)
+_popups_enabled = True
+
+
+def disable_popups() -> None:
+    """Headless runs (CI self-test) must never block on a modal dialog."""
+    global _popups_enabled
+    _popups_enabled = False
 
 
 def _redirect_missing_streams() -> None:
@@ -107,7 +114,7 @@ def report_exception(exc_type, exc, tb, where: str = "") -> None:
         return
     path = write_crash_log(exc_type, exc, tb, where)
     with _lock:
-        if _popups_shown >= _MAX_POPUPS:
+        if not _popups_enabled or _popups_shown >= _MAX_POPUPS:
             return
         _popups_shown += 1
     show_error_popup(
