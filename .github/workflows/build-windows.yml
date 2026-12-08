@@ -1,0 +1,172 @@
+name: Build Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MODEL_REPO: mukowaty/faster-whisper-int8
+  MODEL_REVISION: db1cdb5990df067cf53670d86241330c7ea454cf
+  PYTHONUTF8: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  HF_HUB_DISABLE_PROGRESS_BARS: "1"
+  HF_HUB_DISABLE_SYMLINKS_WARNING: "1"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-build.txt
+
+      - name: Disk space (before)
+        run: Get-PSDrive -PSProvider FileSystem | Format-Table Name, Root, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}, @{n='UsedGB';e={[math]::Round($_.Used/1GB,1)}}
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-build.txt
+          python -m pip list
+
+      - name: Unit tests
+        run: python -m pytest -q
+
+      - name: Restore model cache
+        id: models-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: models
+          key: whisper-int8-${{ env.MODEL_REVISION }}-v1
+
+      - name: Download and verify INT8 models (small, medium, large-v3)
+        run: python scripts/download_models.py --repo $env:MODEL_REPO --revision $env:MODEL_REVISION --dest models
+
+      - name: Save model cache
+        if: steps.models-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: models
+          key: whisper-int8-${{ env.MODEL_REVISION }}-v1
+
+      - name: Build app with PyInstaller (--onedir --noconsole)
+        run: python -m PyInstaller packaging/MeetingScribe.spec --noconfirm --clean --distpath dist --workpath build
+
+      - name: Place models next to MeetingScribe.exe
+        run: |
+          Move-Item -Path models -Destination dist\MeetingScribe\models
+          Remove-Item build -Recurse -Force
+          Get-ChildItem dist\MeetingScribe | Format-Table Name, Length
+          $mb = [math]::Round((Get-ChildItem dist\MeetingScribe -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+          Write-Host "App folder size: $mb MB"
+
+      - name: Create speech sample (Windows SAPI text-to-speech)
+        continue-on-error: true
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $synth.GetInstalledVoices() | ForEach-Object { Write-Host $_.VoiceInfo.Name }
+          $fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
+          $synth.SetOutputToWaveFile("$env:RUNNER_TEMP\speech.wav", $fmt)
+          $synth.Rate = -1
+          $synth.Speak("Good morning everyone. The marketing budget for next quarter is approved. Please send the final invoice to the client by Friday.")
+          $synth.Dispose()
+          Get-Item "$env:RUNNER_TEMP\speech.wav" | Format-Table Name, Length
+
+      - name: Self-test the frozen build (all models load, translate pipeline works)
+        run: >
+          ./packaging/ci/run-selftest.ps1
+          -Exe dist\MeetingScribe\MeetingScribe.exe
+          -Report "$env:RUNNER_TEMP\selftest-dist.json"
+          -Audio "$env:RUNNER_TEMP\speech.wav"
+          -Expect budget
+
+      - name: Locate or install Inno Setup
+        run: |
+          $candidates = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "ISCC.exe not found after installing Inno Setup" }
+          Write-Host "Using $iscc"
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Compile MeetingScribe_Setup.exe
+        run: |
+          $version = python -c "import meeting_scribe; print(meeting_scribe.__version__)"
+          & $env:ISCC "/DMyAppVersion=$version" "/DSourceDir=$pwd\dist\MeetingScribe" "/DOutputDir=$pwd\Output" packaging\MeetingScribe.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+          $setup = Get-Item Output\MeetingScribe_Setup.exe
+          $gb = [math]::Round($setup.Length / 1GB, 2)
+          Write-Host "MeetingScribe_Setup.exe: $($setup.Length) bytes ($gb GiB)"
+          if ($setup.Length -ge 4200000000) { throw "Installer exceeds Inno Setup's 4.2 GB single-file limit" }
+          Get-ChildItem Output | Format-Table Name, Length
+
+      - name: Install silently and self-test the installed app
+        run: |
+          Remove-Item dist -Recurse -Force
+          $log = "$env:RUNNER_TEMP\install.log"
+          $p = Start-Process Output\MeetingScribe_Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=`"$log`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content $log -Tail 50; throw "Installer exit code $($p.ExitCode)" }
+          $app = Join-Path $env:LOCALAPPDATA "MeetingScribe"
+          foreach ($f in @("$app\MeetingScribe.exe", "$app\models\small\model.bin", "$app\models\medium\model.bin", "$app\models\large-v3\model.bin")) {
+            if (-not (Test-Path $f)) { throw "Missing after install: $f" }
+          }
+          $desktop = [Environment]::GetFolderPath('Desktop')
+          $programs = [Environment]::GetFolderPath('Programs')
+          if (-not (Test-Path "$desktop\MeetingScribe.lnk")) { throw "Desktop shortcut missing" }
+          if (-not (Test-Path "$programs\MeetingScribe.lnk")) { throw "Start Menu shortcut missing" }
+          Write-Host "Installed to $app with Desktop + Start Menu shortcuts."
+          ./packaging/ci/run-selftest.ps1 -Exe "$app\MeetingScribe.exe" -Report "$env:RUNNER_TEMP\selftest-installed.json" -Audio "$env:RUNNER_TEMP\speech.wav" -Expect budget
+          $u = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          Write-Host "Uninstaller exit code: $($u.ExitCode)"
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: MeetingScribe_Setup
+          path: Output/MeetingScribe_Setup.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Collect app logs
+        if: always()
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\diag" | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\selftest-*.json", "$env:RUNNER_TEMP\install.log" "$env:RUNNER_TEMP\diag" -ErrorAction SilentlyContinue
+          Copy-Item "$env:LOCALAPPDATA\MeetingScribe\*.log" "$env:RUNNER_TEMP\diag" -ErrorAction SilentlyContinue
+          Get-ChildItem "$env:RUNNER_TEMP\diag"
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: diagnostics
+          if-no-files-found: ignore
+          retention-days: 7
+          path: ${{ runner.temp }}/diag
