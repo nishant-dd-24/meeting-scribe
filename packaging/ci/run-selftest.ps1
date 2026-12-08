@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Report,
     [string]$Audio = "",
     [string[]]$Expect = @(),
+    [string]$Models = "small,medium,large-v3",
     [int]$TimeoutMinutes = 20
 )
 $ErrorActionPreference = "Stop"
@@ -11,7 +12,7 @@ $ErrorActionPreference = "Stop"
 if (-not (Test-Path $Exe)) { throw "Executable not found: $Exe" }
 Remove-Item $Report -ErrorAction SilentlyContinue
 
-$argList = @("--selftest", "--report", "`"$Report`"")
+$argList = @("--selftest", "--report", "`"$Report`"", "--models", $Models)
 if ($Audio -and (Test-Path $Audio)) {
     $argList += @("--audio", "`"$Audio`"")
     if ($Expect.Count -gt 0) { $argList += @("--expect") + $Expect }
