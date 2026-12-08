@@ -6,7 +6,7 @@ import sys
 
 from . import APP_NAME, crash
 
-_MUTEX_NAME = "Local\\MeetingScribe.SingleInstance"
+_MUTEX_NAME = "MeetingScribe.SingleInstance"  # also Inno Setup AppMutex
 _mutex_handle = None
 
 
