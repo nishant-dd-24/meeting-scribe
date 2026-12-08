@@ -16,7 +16,7 @@ AI summary prompt.
    `Desktop\Meeting_Notes\YYYY-MM-DD_HH-MM-SS\`, copies the prompt to the clipboard
    and opens it in Notepad. Paste it into ChatGPT, Claude or Gemini to get a summary.
 
-## Models (all bundled, chosen in the app)
+## Models (downloaded once during setup, chosen in the app)
 
 | Model | Size | Use when |
 |-------|------|----------|
@@ -26,7 +26,14 @@ AI summary prompt.
 
 The models are the INT8 CTranslate2 conversions from
 [`mukowaty/faster-whisper-int8`](https://huggingface.co/mukowaty/faster-whisper-int8),
-pinned to a specific commit in the build workflow.
+pinned to one commit in `scripts/download_models.py`.
+
+`MeetingScribe_Setup.exe` is small (the app only). During installation it downloads all three
+models (~2.6 GB) from that pinned commit and checks each file's SHA-256. The download page shows
+overall progress, speed, elapsed time and time left. Internet is needed only during setup: the
+app itself never goes online. If a download fails or is cancelled, setup stops before installing
+anything (exit code 7 in silent mode). Re-installing skips models that are already present and
+verified. Uninstalling removes the models too.
 
 ## Project layout
 
@@ -44,8 +51,9 @@ meeting_scribe/
   selftest.py               headless self-test used by CI
 packaging/
   MeetingScribe.spec        PyInstaller --onedir --noconsole spec
-  MeetingScribe.iss         Inno Setup per-user installer
-scripts/download_models.py  fetches + verifies the INT8 models
+  MeetingScribe.iss         Inno Setup per-user installer that downloads the models
+scripts/download_models.py  fetches + verifies the INT8 models (dev use)
+scripts/gen_model_manifest.py  writes the installer's download list (URLs, sizes, SHA-256)
 .github/workflows/build-windows.yml
 ```
 
