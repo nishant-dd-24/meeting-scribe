@@ -46,6 +46,7 @@ def main(argv: list[str] | None = None) -> int:
     crash.install()
 
     if argv and argv[0] == "--selftest":
+        crash.disable_popups()
         from .selftest import run_selftest
 
         return run_selftest(argv[1:])
