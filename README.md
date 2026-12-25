@@ -16,6 +16,16 @@ AI summary prompt.
    `Desktop\Meeting_Notes\YYYY-MM-DD_HH-MM-SS\`, copies the prompt to the clipboard
    and opens it in Notepad. Paste it into ChatGPT, Claude or Gemini to get a summary.
 
+```mermaid
+flowchart LR
+    mic["Microphone"] --> rec["Two-channel WASAPI capture<br/>one shared timeline"]
+    loop["Computer audio<br/>WASAPI loopback"] --> rec
+    rec --> whisper["faster-whisper on the CPU<br/>INT8, translate to English"]
+    whisper --> merge["Merge by time,<br/>drop echo duplicates"]
+    merge --> out["transcript.txt<br/>prompt.txt"]
+    models[("Models from one pinned commit")] -->|"SHA-256 checked by the installer"| whisper
+```
+
 ## Models (downloaded once during setup, chosen in the app)
 
 | Model | Size | Use when |
@@ -76,3 +86,7 @@ py -3.11 MeetingScribe.py
 ```
 
 The unit tests for the pure logic also run on Linux and macOS: `python -m pytest`.
+
+## License
+
+[MIT](LICENSE)
